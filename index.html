@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
-<head>
+<head><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ART-TUNE"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#01020a">
@@ -3320,6 +3320,46 @@ body.at-playing .at-page .column,body.at-playing #at-pages .column{padding-botto
 .v3 .cv-thumb{width:48px;height:48px;background-size:cover;background-position:center;padding:0}
 .v3 .cv-bg{color:#fff;text-shadow:0 1px 4px #000;min-width:80px}
 .cv-panel{display:flex;flex-direction:column;gap:10px;width:100%}#at-coveredit .column{width:100%}.mu-cover.empty{font-size:56px!important}
+#at-land{position:fixed;inset:0;z-index:2147483000;overflow:auto;background:radial-gradient(circle at 50% 0,#1b1f6b,#05060f 65%);display:flex;padding:20px;color:#fff;font:16px system-ui;text-align:center}
+#at-land[hidden]{display:none}
+#at-land>div{margin:auto;width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px;align-items:stretch}
+#at-land img{align-self:center;border-radius:26px}#at-land h1{margin:0;letter-spacing:.12em}#at-land p{margin:0;color:#c3c9ee}
+#at-land a,#at-land button{min-height:52px;display:flex;align-items:center;justify-content:center;border:1px solid #6d5acd;border-radius:14px;background:#141838;color:#fff;font:600 15px system-ui;text-decoration:none;padding:8px 14px}
+#at-land .main{background:linear-gradient(110deg,#1566d6,#8b22e0);border-color:transparent}
+#at-land .link{background:none;border:0;color:#8fe7ff}
+#at-land-help{background:#101331;border-radius:12px;padding:12px;font-size:.88rem;line-height:1.5}#at-land-help[hidden]{display:none}
+#at-get{min-height:46px;border:1px solid #6d5acd;border-radius:12px;background:#141838;color:#fff;flex:none}
+/* PC: menú al costado y pantallas anchas */
+@media (min-width:900px) and (min-height:500px){
+  .app{margin:0 0 0 96px!important;max-width:none!important;width:calc(100% - 96px)!important;padding-left:18px!important;padding-right:18px!important;padding-bottom:10px!important}
+  #at-nav{position:fixed!important;left:0;top:0;bottom:0;width:96px!important;max-width:96px!important;margin:0!important;padding:12px 6px!important;grid-template-columns:1fr!important;align-content:start;gap:8px;border-top:0;border-right:1px solid #2a2f66;background:#090b1d!important;z-index:70}
+  #at-nav button{min-height:64px}
+  #at-nav span{font-size:12px!important}
+  #at-nav button[aria-current=true]{box-shadow:inset 3px 0 0 #a855f7}
+  .at-page{left:96px!important;bottom:0!important;padding:20px 28px 30px}
+  #at-pages .column,.v3 .column{max-width:1200px!important;width:100%;margin-left:auto;margin-right:auto}
+  #at-cover{min-height:260px}
+  #at-hub{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))!important;gap:14px!important}
+  #at-hub .at-tile{min-height:160px}
+  .mu-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+  #at-player{left:auto;right:24px;bottom:20px;width:380px;margin:0}
+  #at-coveredit .column{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:14px}
+  #at-coveredit .column>.v3-row{grid-column:1/-1}
+  #at-coveredit .v3-stage{grid-column:1;grid-row:2;position:sticky;top:0}
+  #at-coveredit .column>.v3-note{grid-column:1;grid-row:3}
+  #at-coveredit .cv-panel{grid-column:2;grid-row:2/span 3}
+  #at-coveredit .column>.v3-card{grid-column:2}
+  #at-land>div{max-width:920px;display:grid;grid-template-columns:1fr 1fr;column-gap:56px;align-items:center;text-align:center}
+  #at-land img{grid-column:1;grid-row:1/span 3;width:240px;height:240px;border-radius:48px;justify-self:center}
+  #at-land h1{grid-column:1;grid-row:4;font-size:2.6rem}
+  #at-land h1+p{grid-column:1;grid-row:5;font-size:1.1rem}
+  #at-land a{grid-column:2;grid-row:1}
+  #at-land a+button{grid-column:2;grid-row:2}
+  #at-land a+button+button{grid-column:2;grid-row:3}
+  #at-land-help{grid-column:2;grid-row:4}
+  #at-land .link{grid-column:2;grid-row:5}
+  #at-land a,#at-land button{min-height:64px;font-size:17px;align-self:stretch}
+}
 </style>
 <script>
 /* ART-TUNE 3.0 · piezas comunes: interfaz, datos del proyecto, archivos y páginas */
@@ -5486,6 +5526,17 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
     localStorage.removeItem(SES); user = null; projects = []; message = 'Sesión cerrada.'; await refresh();
   }
 
+  /* Sirve para quien entró con Google: en el APK solo se puede entrar con correo y contraseña. */
+  function passwordCard() {
+    const pass = el('input', { type: 'password', 'aria-label': 'Contraseña nueva', placeholder: 'Contraseña nueva (8 o más)', autocomplete: 'new-password' });
+    return el('details', { class: 'v3-card' }, el('summary', { text: 'Contraseña para el celular' }),
+      el('p', { class: 'v3-note', text: 'Creá una para entrar desde la app de Android o iPhone con este mismo correo.' }), pass,
+      btn('Guardar contraseña', () => {
+        const password = pass.value;
+        if (password.length < 8) return toast('La contraseña necesita 8 caracteres o más.');
+        act(() => call('/auth/v1/user', { method: 'PUT', body: { password } }).catch(e => { throw Error(/different from the old/i.test(e.message) ? 'Esa ya es tu contraseña.' : /reauthentication/i.test(e.message) ? 'Cerrá sesión, volvé a entrar y probá de nuevo.' : e.message); }), 'Contraseña guardada. Ya podés entrar en el celular con ' + (user?.email || 'tu correo') + '.');
+      }, { class: 'go' }));
+  }
   function emailForm() {
     const mail = el('input', { type: 'email', 'aria-label': 'Correo', placeholder: 'Correo', autocomplete: 'email', oninput: e => (typed = e.target.value) }); mail.value = typed;
     const pass = el('input', { type: 'password', 'aria-label': 'Contraseña', placeholder: 'Contraseña (8 o más)', autocomplete: 'current-password' });
@@ -5520,6 +5571,7 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
       ...emailForm()));
     else out.push(el('div', { class: 'v3-card' }, el('h3', { text: 'Tu cuenta' }), el('p', { text: user?.email || user?.user_metadata?.name || 'Sesión iniciada' }),
       el('p', { class: 'v3-note', text: user?.app_metadata?.providers ? 'Métodos asociados: ' + user.app_metadata.providers.join(', ') : '' }), btn('Cerrar sesión', logout)),
+      passwordCard(),
       el('div', { class: 'v3-card' }, el('h3', { text: 'Proyectos en la nube' }),
         btn('Guardar el proyecto actual', () => act(saveProject, 'Proyecto guardado en tu cuenta.'), { class: 'go', ...(busy ? { disabled: '' } : {}) }),
         ...projects.map(p => el('div', { class: 'v3-row tight v3-block', 'data-cloud': p.id }, el('b', { text: p.name }), el('small', { text: new Date(p.updated_at).toLocaleDateString('es-AR') }), btn('Abrir', () => act(() => openProject(p.id), 'Proyecto abierto.')))),
@@ -6300,6 +6352,41 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
     quick.hidden = pages.hidden || /lyrics|profile/i.test(title || '');
   };
   new MutationObserver(decorate).observe(pages, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+})();
+</script>
+<script>
+/* Pantalla de descarga: solo en la web, antes de entrar. */
+(function () {
+  const { el, btn } = window.ART3;
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (window.ARTAPK || installed || !/^https?:$/.test(location.protocol)) { if (!window.ARTAPK && 'serviceWorker' in navigator && installed) navigator.serviceWorker.register('sw.js').catch(() => {}); return; }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  let prompt = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua);
+  const help = el('p', { id: 'at-land-help', role: 'status', hidden: '' });
+  const say = text => { help.textContent = text; help.hidden = false; help.scrollIntoView({ block: 'nearest' }); };
+  let seen = false; try { seen = localStorage.getItem('artTuneLand') === '1'; } catch {}
+  const enter = () => { try { localStorage.setItem('artTuneLand', '1'); } catch {} box.hidden = true; };
+  const windows = btn('🖥 Instalar en Windows', async () => {
+    if (prompt) { const p = prompt; prompt = null; p.prompt(); const r = await p.userChoice.catch(() => null); if (r?.outcome === 'accepted') say('Listo: buscá ART-TUNE en el menú Inicio de Windows.'); return; }
+    say('Abrí esta página en Chrome o Edge. En Chrome: menú ⋮ → “Transmitir, guardar y compartir” → “Instalar página como app”. En Edge: menú … → “Aplicaciones” → “Instalar este sitio como una aplicación”.');
+  }, { class: android || ios ? '' : 'main' });
+  const apk = el('a', { href: 'ART-TUNE.apk', download: 'ART-TUNE.apk', class: android ? 'main' : '', text: '🤖 Descargar APK para Android', onclick: () => say('Abrí el archivo descargado y permití “instalar apps desconocidas”. Necesitás Android 10 o más nuevo.') });
+  const iphone = btn(' iPhone: agregar a inicio', () => say('En Safari tocá Compartir (cuadrado con flecha) → “Agregar a inicio” → “Agregar”.'), { class: ios ? 'main' : '' });
+  const box = el('div', { id: 'at-land', role: 'dialog', 'aria-label': 'Descargar ART-TUNE' },
+    el('div', {}, el('img', { src: 'icon-192.png', alt: 'Logo de ART-TUNE', width: '120', height: '120' }), el('h1', { text: 'ART-TUNE' }), el('p', { text: 'Grabá, mezclá y armá tus álbumes.' }),
+      apk, windows, iphone, help, btn('Usar en el navegador ›', enter, { class: 'link' })));
+  box.hidden = seen;
+  document.body.append(box);
+  /* Para volver a verla desde el Inicio. */
+  const pages = document.getElementById('at-pages');
+  const mount = () => {
+    const column = pages.querySelector('.column');
+    if (!column || pages.getAttribute('aria-label') !== 'home' || column.querySelector('#at-get')) return;
+    column.append(btn('⤓ Descargar la app', () => { help.hidden = true; box.hidden = false; }, { id: 'at-get' }));
+  };
+  new MutationObserver(mount).observe(pages, { childList: true, subtree: true }); mount();
 })();
 </script>
 </body>
