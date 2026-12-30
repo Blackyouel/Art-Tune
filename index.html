@@ -2335,16 +2335,19 @@ body{background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,var(--accent
     const added = [];
     for (const track of other.tracks) {
       const same = known.get(track.id);
-      if (!track.clips.length || (same && sound(same) === sound(track))) continue;
+      const base = t => t.name.replace(/( \(colaboración\))+$/, '');
+      if (!track.clips.length || project.tracks.some(t => base(t) === base(track) && sound(t) === sound(track))) continue; // ya la tengo
       const id = same ? crypto.randomUUID() : track.id;
       added.push({ ...track, id, name: same ? `${track.name} (colaboración)` : track.name, clips: track.clips.map(c => ({ ...c, id: crypto.randomUUID() })) });
       if (theirs[track.id]) FX.set(id, theirs[track.id]);
     }
     if (added.length) window.ARTLIBRARY?.markCollab(project.id, added.length);
-    if (added.length) window.ARTAPP.change(p => ({ ...p, tracks: [...p.tracks, ...added] }));
+    const empty = !project.tracks.some(t => t.clips.length);
+    if (added.length) window.ARTAPP.change(p => ({ ...p, ...(empty ? { bpm: other.bpm } : {}), tracks: [...p.tracks, ...added] }));
     return added.length;
   }
 
+  window.ARTCOLLABKIT = { projectFile, merge };
   function collab() {
     const msg = el('p', { class: 'msg ok', role: 'status' });
     const picker = el('input', { type: 'file', accept: '.atproject,.zip', 'aria-label': 'Proyecto recibido', hidden: '', onchange: async () => {
@@ -2355,7 +2358,8 @@ body{background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,var(--accent
       picker.value = '';
     } });
     sheet('div', el('h3', { text: 'Colaborar' }),
-      el('p', { class: 'note', text: '1. Enviá tu proyecto por WhatsApp, Drive o mail. 2. La otra persona lo abre en ART-TUNE, graba o edita, y te lo devuelve. 3. Sumás sus pistas acá; las tuyas no se borran. Unirse con un enlace y editar a la vez necesita un servidor con cuentas, que todavía no existe.' }),
+      el('p', { class: 'note', text: '1. Enviá tu proyecto por WhatsApp, Drive o mail. 2. La otra persona lo abre en ART-TUNE, graba o edita, y te lo devuelve. 3. Sumás sus pistas acá; las tuyas no se borran. También podés usar “Colaborar en línea”.' }),
+      el('button', { class: 'go', text: 'Colaborar en línea', onclick: () => window.ARTONLINE.show() }),
       el('button', { class: 'go', text: 'Enviar mi proyecto', onclick: async () => {
         try { await send(await projectFile(), window.ARTAPP.project.name, 'Proyecto de ART-TUNE'); msg.textContent = 'Proyecto preparado.'; }
         catch { msg.textContent = 'No se pudo preparar el proyecto.'; }
@@ -3354,8 +3358,8 @@ body.at-playing .at-page .column,body.at-playing #at-pages .column{padding-botto
   #at-land h1{grid-column:1;grid-row:4;font-size:2.6rem}
   #at-land h1+p{grid-column:1;grid-row:5;font-size:1.1rem}
   #at-land a{grid-column:2;grid-row:1}
-  #at-land a+button{grid-column:2;grid-row:2}
-  #at-land a+button+button{grid-column:2;grid-row:3}
+  #at-land a+a{grid-column:2;grid-row:2}
+  #at-land a+a+button{grid-column:2;grid-row:3}
   #at-land-help{grid-column:2;grid-row:4}
   #at-land .link{grid-column:2;grid-row:5}
   #at-land a,#at-land button{min-height:64px;font-size:17px;align-self:stretch}
@@ -5579,8 +5583,126 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
     root.replaceChildren(el('header', { class: 'bar' }, el('h2', { text: 'CUENTA Y NUBE' })), el('div', { class: 'column' }, btn('‹ Profile', () => A.go('profile')), ...out));
   }
   const show = () => { A.go('profile'); A.pages.account.show(); };
-  window.ARTACCOUNT = { show };
+  window.ARTACCOUNT = { show, call, session: () => cfg() && session() };
   setTimeout(finish, 1200);
+})();
+</script>
+<script>
+/* Colaborar en línea: cada persona sube su versión a su propia carpeta y los demás traen sus pistas. */
+(function () {
+  const A = window.ART3, { el, btn, toast } = A;
+  let me = null, rooms = [], message = '', busy = false;
+  const links = {};
+  const WEB = !window.ARTAPK && /^https?:$/.test(location.protocol) ? location.origin + location.pathname : 'https://blackyouel.github.io/Art-Tune/';
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const invite = { get: () => { try { return localStorage.getItem('artTuneInvite'); } catch { return null; } }, set: v => { try { v ? localStorage.setItem('artTuneInvite', v) : localStorage.removeItem('artTuneInvite'); } catch {} } };
+  const account = () => window.ARTACCOUNT;
+  const rpc = async (name, body = {}) => { const res = await account().call('/rest/v1/rpc/' + name, { method: 'POST', body }); const t = await res.text(); return t ? JSON.parse(t) : null; };
+  const path = (room, user) => `/storage/v1/object/collabs/${room}/${user}/project.zip`;
+  const explain = m => /could not find the function|schema cache|bucket not found/i.test(m) ? 'Falta pegar en Supabase el texto de colaboraciones.' : /exceeded|too large|payload/i.test(m) ? 'El proyecto pesa demasiado (máximo 50 MB).' : m;
+
+  const root = A.page('online', 'Colaborar en línea', () => { message = ''; render(); refresh(); });
+  async function refresh() {
+    me = null; rooms = [];
+    if (account().session()) {
+      try {
+        me = await rpc('collab_me');
+        if (me && invite.get()) {
+          try { message = `Entraste a “${await rpc('collab_join', { invite: invite.get() })}”.`; invite.set(null); }
+          catch (e) { message = explain(e.message); if (/venció|no existe|uuid/i.test(e.message)) invite.set(null); }
+        }
+        const map = new Map();
+        for (const r of await rpc('my_collabs')) {
+          if (!map.has(r.id)) map.set(r.id, { id: r.id, name: r.name, owner: r.owner, members: [] });
+          map.get(r.id).members.push({ id: r.user_id, handle: r.handle, at: r.updated_at });
+        }
+        rooms = [...map.values()];
+      } catch (e) { message = explain(e.message); }
+    }
+    render();
+  }
+  async function act(fn) {
+    if (busy) return; busy = true; message = 'Trabajando…'; render();
+    try { message = (await fn()) || ''; } catch (e) { message = explain(e.message); }
+    busy = false; await refresh();
+  }
+  const push = room => act(async () => {
+    const app = window.ARTAPP;
+    if (!app.project.tracks.some(t => t.clips.length)) throw Error('El proyecto abierto no tiene audio todavía.');
+    const file = await window.ARTCOLLABKIT.projectFile();
+    if (file.size > 50 * 1024 * 1024) throw Error('El proyecto pesa demasiado (máximo 50 MB).');
+    await account().call(path(room.id, account().session().id), { method: 'POST', raw: file, type: 'application/zip', headers: { 'x-upsert': 'true' } });
+    await rpc('collab_touch', { room: room.id });
+    return `Subiste “${app.project.name}” a “${room.name}”.`;
+  });
+  const pull = (room, who) => act(async () => {
+    const res = await account().call(path(room.id, who.id));
+    const n = await window.ARTCOLLABKIT.merge(new File([await res.arrayBuffer()], 'aporte.zip'));
+    return n ? `Sumé ${n} pista(s) de @${who.handle} a tu proyecto abierto.` : `@${who.handle} no tiene pistas nuevas para vos.`;
+  });
+  const field = (label, max) => el('input', { type: 'text', 'aria-label': label, placeholder: label, maxlength: max, autocapitalize: 'none' });
+
+  function card(room) {
+    const uid = account().session().id, mine = room.owner === uid;
+    const guest = field('Usuario a invitar', '24');
+    return el('div', { class: 'v3-card', 'data-room': room.id }, el('h3', { text: room.name }),
+      ...room.members.map(m => el('div', { class: 'v3-row tight v3-block' },
+        el('b', { text: '@' + m.handle + (m.id === uid ? ' (vos)' : '') }),
+        el('small', { text: m.at ? 'subió el ' + new Date(m.at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'todavía no subió' }),
+        m.id !== uid && m.at ? btn('Traer sus pistas', () => pull(room, m), { class: 'go' }) : '',
+        mine && m.id !== uid ? btn('Sacar', async () => { if (await window.ARTUI.ask(`¿Sacar a @${m.handle}?`, 'Sacar')) act(() => rpc('collab_remove', { room: room.id, member: m.id })); }) : '')),
+      btn('⤒ Subir mi versión', () => push(room), { class: 'go big' }),
+      mine ? btn('🔗 Crear enlace de invitación', () => act(async () => {
+        links[room.id] = WEB + '?invitacion=' + await rpc('collab_link', { room: room.id });
+        try { await navigator.clipboard.writeText(links[room.id]); return 'Enlace copiado. Vale 7 días y cualquiera que lo tenga puede entrar.'; }
+        catch { return 'Copiá el enlace de abajo. Vale 7 días y cualquiera que lo tenga puede entrar.'; }
+      })) : '',
+      mine && links[room.id] ? el('input', { type: 'text', readonly: '', 'aria-label': 'Enlace de invitación', value: links[room.id], onfocus: e => e.target.select() }) : '',
+      mine ? el('div', { class: 'v3-row' }, guest, btn('Invitar', () => { const who = guest.value.trim().replace(/^@/, ''); if (!who) return toast('Escribí su usuario.'); act(async () => { await rpc('collab_invite', { room: room.id, who }); return `Invitaste a @${who}. La va a ver en “Colaborar en línea”.`; }); })) : '',
+      btn(mine ? 'Borrar colaboración' : 'Salir', async () => { if (await window.ARTUI.ask(mine ? `¿Borrar “${room.name}” para todos?` : `¿Salir de “${room.name}”?`, mine ? 'Borrar' : 'Salir')) act(() => rpc('collab_remove', { room: room.id, member: uid })); }, { class: 'danger' }));
+  }
+  /* Para la app de Android: los enlaces se abren en el navegador, así que acá se pegan. */
+  function joinCard() {
+    const input = field('Pegar un enlace de invitación', '300');
+    return el('div', { class: 'v3-card' }, input, btn('Unirme', () => { const code = input.value.match(UUID)?.[0]; if (!code) return toast('Ese enlace no es de una invitación.'); invite.set(code); message = ''; refresh(); }));
+  }
+  function render() {
+    if (root.hidden) return;
+    const out = [el('div', { class: 'v3-row' }, btn('‹ Inicio', () => A.go('home')), el('h2', { text: 'Colaborar en línea' }))];
+    if (message) out.push(el('p', { class: 'v3-status', role: 'status', text: message }));
+    if (invite.get() && !(account().session() && me)) out.push(el('p', { class: 'v3-status', text: 'Te invitaron a colaborar. Entrá con tu cuenta y elegí tu usuario para sumarte.' }));
+    if (!account().session()) out.push(el('div', { class: 'v3-card' }, el('p', { text: 'Primero entrá con tu cuenta.' }), btn('Ir a Cuenta y nube', () => account().show(), { class: 'go' })));
+    else if (!me) {
+      const user = field('Tu usuario (minúsculas, sin espacios)', '24');
+      out.push(el('div', { class: 'v3-card' }, el('p', { text: 'Para colaborar necesitás un usuario.' }), user,
+        btn('Guardar usuario', () => {
+          const handle = user.value.trim().toLowerCase().replace(/^@/, '');
+          if (!/^[a-z0-9_]{3,24}$/.test(handle)) return toast('De 3 a 24 letras, números o _.');
+          act(async () => { await account().call('/rest/v1/profiles', { method: 'POST', body: { id: account().session().id, handle, name: handle } }).catch(e => { throw Error(/duplicate|unique/i.test(e.message) ? 'Ese usuario ya está ocupado.' : e.message); }); });
+        }, { class: 'go' })));
+    }
+    else {
+      const name = field('Nombre de la colaboración', '80');
+      out.push(el('div', { class: 'v3-card' }, el('p', { text: `Tu usuario es @${me}. Pasáselo a quien te quiera invitar.` }), name,
+        btn('+ Crear colaboración', () => { const title = name.value.trim(); if (!title) return toast('Ponele un nombre.'); act(async () => { await rpc('collab_new', { title }); return 'Colaboración creada. Invitá a alguien y subí tu versión.'; }); }, { class: 'go' })),
+        ...rooms.map(card), btn('⟳ Actualizar', refresh), joinCard(),
+        el('p', { class: 'v3-note', text: 'No es edición en vivo: cada persona sube su versión y los demás traen sus pistas. Para empezar limpio antes de traer, creá un proyecto nuevo en Library.' }));
+    }
+    root.replaceChildren(el('div', { class: 'column' }, ...out));
+  }
+  /* Llegada desde un enlace. */
+  const incoming = new URLSearchParams(location.search).get('invitacion');
+  if (incoming && UUID.test(incoming)) {
+    invite.set(incoming.match(UUID)[0]);
+    history.replaceState(null, '', location.pathname);
+  }
+  if (incoming || invite.get()) {
+    const open = () => { if (!invite.get()) return; const land = document.getElementById('at-land'); if (land) land.hidden = true; window.ARTONLINE.show(); };
+    setTimeout(open, 400);
+    /* La pantalla de arranque vuelve al Inicio al tocarla: después de eso se abre de nuevo la invitación. */
+    document.addEventListener('click', function after(e) { if (!e.target.closest?.('#at-splash')) return; document.removeEventListener('click', after, true); setTimeout(open, 400); }, true);
+  }
+  window.ARTONLINE = { show() { for (const k in A.pages) if (k !== 'online') A.pages[k].hide(); const was = !root.hidden; A.pages.online.show(); if (was) refresh(); } };
 })();
 </script>
 <script>
@@ -5932,7 +6054,7 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
   const pages = document.getElementById('at-pages');
   const nav = id => () => A.go(id);
   const TILES = [
-    ['Studio', 'Grabar y mezclar', nav('studio'), 'booth'], ['Álbumes y playlists', 'Tu música', () => window.ARTMUSIC.show(), 'awards'], ['Editor de portadas', 'Foto, texto y filtros', () => window.ARTCOVER.show(), 'cam'], ['Producer', 'Beats y piano roll', nav('producer'), 'dj'],
+    ['Studio', 'Grabar y mezclar', nav('studio'), 'booth'], ['Álbumes y playlists', 'Tu música', () => window.ARTMUSIC.show(), 'awards'], ['Colaborar en línea', 'Con tus amigos', () => window.ARTONLINE.show(), 'crowd'], ['Editor de portadas', 'Foto, texto y filtros', () => window.ARTCOVER.show(), 'cam'], ['Producer', 'Beats y piano roll', nav('producer'), 'dj'],
     ['Artist Eras', 'Presets por época', () => window.ARTERAS.show(), 'ae'], ['AT-PRISM', 'Efectos', () => window.ARTPRISM.show(), 'eq'],
     ['Presets de voz', 'Por género', () => window.ARTPRESETS.show(), 'mic'], ['Automatizaciones', 'Curvas y movimiento', () => window.ARTAUTO.show()],
     ['Visualizer', 'Video y lyric sync', nav('visual'), 'tv'], ['Lyrics', 'Escribir letras', nav('lyrics'), 'cap'],
@@ -6361,17 +6483,13 @@ window.ARTIMAGES={"crowd":"data:image/webp;base64,UklGRhBlAABXRUJQVlA4IARlAABQiA
   const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (window.ARTAPK || installed || !/^https?:$/.test(location.protocol)) { if (!window.ARTAPK && 'serviceWorker' in navigator && installed) navigator.serviceWorker.register('sw.js').catch(() => {}); return; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  let prompt = null;
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
   const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua);
   const help = el('p', { id: 'at-land-help', role: 'status', hidden: '' });
   const say = text => { help.textContent = text; help.hidden = false; help.scrollIntoView({ block: 'nearest' }); };
   let seen = false; try { seen = localStorage.getItem('artTuneLand') === '1'; } catch {}
   const enter = () => { try { localStorage.setItem('artTuneLand', '1'); } catch {} box.hidden = true; };
-  const windows = btn('🖥 Instalar en Windows', async () => {
-    if (prompt) { const p = prompt; prompt = null; p.prompt(); const r = await p.userChoice.catch(() => null); if (r?.outcome === 'accepted') say('Listo: buscá ART-TUNE en el menú Inicio de Windows.'); return; }
-    say('Abrí esta página en Chrome o Edge. En Chrome: menú ⋮ → “Transmitir, guardar y compartir” → “Instalar página como app”. En Edge: menú … → “Aplicaciones” → “Instalar este sitio como una aplicación”.');
-  }, { class: android || ios ? '' : 'main' });
+  const windows = el('a', { href: 'ART-TUNE-Windows.exe', download: 'ART-TUNE-Windows.exe', class: android || ios ? '' : 'main', text: '🖥 Descargar para Windows',
+    onclick: () => say('Abrí el archivo descargado. Si Windows avisa que protegió tu PC, tocá “Más información” → “Ejecutar de todas formas”. Se abre con Edge o Chrome.') });
   const apk = el('a', { href: 'ART-TUNE.apk', download: 'ART-TUNE.apk', class: android ? 'main' : '', text: '🤖 Descargar APK para Android', onclick: () => say('Abrí el archivo descargado y permití “instalar apps desconocidas”. Necesitás Android 10 o más nuevo.') });
   const iphone = btn(' iPhone: agregar a inicio', () => say('En Safari tocá Compartir (cuadrado con flecha) → “Agregar a inicio” → “Agregar”.'), { class: ios ? 'main' : '' });
   const box = el('div', { id: 'at-land', role: 'dialog', 'aria-label': 'Descargar ART-TUNE' },
